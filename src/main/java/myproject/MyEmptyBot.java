@@ -1,5 +1,6 @@
 package myproject;
 
+import myproject.provider.TheOddsApiProvider;
 import myproject.repository.sqlite.DatabaseManager;
 import myproject.service.BotDataService;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
@@ -11,17 +12,26 @@ import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import myproject.repository.sqlite.SqliteEventRepository;
 import myproject.repository.sqlite.SqliteUserRepository;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import myproject.provider.MatchDataProvider;
 
 public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 
 	private TelegramClient telegramClient;
 	private final Map<String, BotCommand> commands = new HashMap<>();
 	private final DatabaseManager dbManager = new DatabaseManager("bot_database.db");
+	String oddsApiKey = System.getenv("ODDS_API_KEY");
+	List<MatchDataProvider> providers = List.of(
+	        new TheOddsApiProvider(oddsApiKey, "soccer_epl") // Английская Премьер-лига
+	);
+
 	private final BotDataService dataService = new BotDataService(
 	        new SqliteUserRepository(dbManager),
-	        new SqliteEventRepository(dbManager)
+	        new SqliteEventRepository(dbManager),
+	        providers
 	);
+
 
 
 	public MyEmptyBot(String botToken) {
@@ -29,6 +39,7 @@ public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 
 		BotCommand loginCommand = new logincom(dataService);
 		BotCommand matchesCommand = new matchescom(dataService);
+		BotCommand updateCommand = new updatecom(dataService);
 
 		commands.put(loginCommand.getCommandName(), loginCommand);
 		commands.put(matchesCommand.getCommandName(), matchesCommand);
@@ -36,6 +47,8 @@ public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 		commands.put("/authors", new authorscom());
 		commands.put("/about", new aboutcom());
 		commands.put("/help", new helpcom(commands));
+		commands.put(updateCommand.getCommandName(), updateCommand);
+
 	}
 
 	@Override

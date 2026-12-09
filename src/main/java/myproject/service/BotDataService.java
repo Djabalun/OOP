@@ -5,6 +5,7 @@ import myproject.model.event.EsportsMatch;
 import myproject.model.event.FootballMatch;
 import myproject.model.event.SportEvent;
 import myproject.model.user.User;
+import myproject.provider.MatchDataProvider;
 import myproject.repository.EventRepository;
 import myproject.repository.UserRepository;
 
@@ -19,11 +20,30 @@ public class BotDataService {
     private final UserRepository userRepository;
     private final EventRepository eventRepository;
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd.MM в HH:mm");
+    private final List<MatchDataProvider> providers;
 
-    public BotDataService(UserRepository userRepository, EventRepository eventRepository) {
+    public BotDataService(UserRepository userRepository, EventRepository eventRepository, List<MatchDataProvider> providers) {
         this.userRepository = userRepository;
         this.eventRepository = eventRepository;
-        seedInitialMatchesIfEmpty();
+        this.providers = providers != null ? providers : List.of();
+        
+        // Пытаемся загрузить реальные матчи при старте; если API недоступно — заполняем тестовыми
+        int loaded = syncMatchesFromProviders();
+        if (loaded == 0 && eventRepository.findAll().isEmpty()) {
+            seedInitialMatchesIfEmpty();
+        }
+    }
+    
+    public int syncMatchesFromProviders() {
+        int updatedCount = 0;
+        for (MatchDataProvider provider : providers) {
+            List<SportEvent> freshMatches = provider.fetchUpcomingMatches();
+            for (SportEvent match : freshMatches) {
+                eventRepository.save(match); // В SQLite выполнит INSERT для новых и UPDATE для существующих!
+                updatedCount++;
+            }
+        }
+        return updatedCount;
     }
 
     private void seedInitialMatchesIfEmpty() {
