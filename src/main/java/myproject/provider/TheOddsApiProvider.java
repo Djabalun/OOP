@@ -21,13 +21,19 @@ import java.util.Map;
 public class TheOddsApiProvider implements MatchDataProvider {
 
     private final String apiKey;
-    private final String sportKey; // Например: "soccer_epl" (АПЛ) или "soccer_uefa_champs_league"
+    private final String sportKey;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private final String baseUrl;
 
     public TheOddsApiProvider(String apiKey, String sportKey) {
+        this(apiKey, sportKey, "https://" + "api" + ".the-odds-api.com");
+    }
+    
+    TheOddsApiProvider(String apiKey, String sportKey, String baseUrl) {
         this.apiKey = apiKey;
         this.sportKey = sportKey;
+        this.baseUrl = baseUrl;
         this.httpClient = HttpClient.newHttpClient();
         this.objectMapper = new ObjectMapper();
     }
@@ -39,10 +45,8 @@ public class TheOddsApiProvider implements MatchDataProvider {
             return result;
         }
 
-        String host = "https://" + "api" + ".the-odds-api.com";
-        String path = "/v4/sports/" + sportKey + "/odds/";
-        String query = "?regions=eu&markets=h2h&oddsFormat=decimal&apiKey=" + apiKey;
-        String url = host + path + query;
+        String url = this.baseUrl + "/v4/sports/" + sportKey + "/odds/?regions=eu&markets=h2h&oddsFormat=decimal&apiKey=" + apiKey;
+
 
 
 
@@ -65,7 +69,6 @@ public class TheOddsApiProvider implements MatchDataProvider {
                 String homeTeam = matchNode.get("home_team").asText();
                 String awayTeam = matchNode.get("away_team").asText();
 
-                // Переводим время из UTC в локальный часовой пояс
                 String commenceTimeStr = matchNode.get("commence_time").asText();
                 LocalDateTime startTime = OffsetDateTime.parse(commenceTimeStr)
                         .atZoneSameInstant(ZoneId.systemDefault())
