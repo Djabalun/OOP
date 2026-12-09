@@ -1,23 +1,37 @@
 package myproject;
 
+import myproject.repository.sqlite.DatabaseManager;
+import myproject.service.BotDataService;
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
-
+import myproject.repository.sqlite.SqliteEventRepository;
+import myproject.repository.sqlite.SqliteUserRepository;
 import java.util.HashMap;
 import java.util.Map;
 
 public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 
 	private TelegramClient telegramClient;
-
 	private final Map<String, BotCommand> commands = new HashMap<>();
+	private final DatabaseManager dbManager = new DatabaseManager("bot_database.db");
+	private final BotDataService dataService = new BotDataService(
+	        new SqliteUserRepository(dbManager),
+	        new SqliteEventRepository(dbManager)
+	);
+
 
 	public MyEmptyBot(String botToken) {
 		this.telegramClient = new OkHttpTelegramClient(botToken);
+
+		BotCommand loginCommand = new logincom(dataService);
+		BotCommand matchesCommand = new matchescom(dataService);
+
+		commands.put(loginCommand.getCommandName(), loginCommand);
+		commands.put(matchesCommand.getCommandName(), matchesCommand);
 
 		commands.put("/authors", new authorscom());
 		commands.put("/about", new aboutcom());
@@ -56,9 +70,8 @@ public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 			e.printStackTrace();
 		}
 	}
-	
-	public void setTelegramClient(org.telegram.telegrambots.meta.generics.TelegramClient telegramClient) {
-	    this.telegramClient = telegramClient;
-	}
 
+	public void setTelegramClient(TelegramClient telegramClient) {
+		this.telegramClient = telegramClient;
+	}
 }
