@@ -57,9 +57,7 @@ public class MyEmptyBot implements LongPollingSingleThreadUpdateConsumer {
 		}
 	}
 	
-	// Добавьте этот метод в MyEmptyBot.java для связи с автотестами
 	public void setTelegramClient(org.telegram.telegrambots.meta.generics.TelegramClient telegramClient) {
-	    // Убираем final у поля telegramClient, если оно там стоит, и перезаписываем
 	    this.telegramClient = telegramClient;
 	}
 
