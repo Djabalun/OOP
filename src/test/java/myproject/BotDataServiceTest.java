@@ -57,7 +57,6 @@ public class BotDataServiceTest {
         assertEquals(1, eventRepository.findAll().size());
         assertEquals(2.10, eventRepository.findById("api_match_1").get().getOdds().get(OutcomeType.TEAM_A_WIN));
 
-        // Имитируем изменение коэффициентов во внешнем API и повторный вызов /update
         apiResponse.clear();
         apiResponse.add(new FootballMatch(
                 "api_match_1", "Arsenal", "Chelsea",
@@ -73,7 +72,6 @@ public class BotDataServiceTest {
         int updated = service.syncMatchesFromProviders();
         assertEquals(2, updated);
 
-        // В базе должно стать ровно 2 матча (первый обновился, а не задублировался)
         assertEquals(2, eventRepository.findAll().size());
         assertEquals(1.65, eventRepository.findById("api_match_1").get().getOdds().get(OutcomeType.TEAM_A_WIN));
     }

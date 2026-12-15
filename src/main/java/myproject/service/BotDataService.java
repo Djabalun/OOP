@@ -1,46 +1,66 @@
 package myproject.service;
 
+import myproject.model.bet.Bet;
+import myproject.model.enums.BetStatus;
+import myproject.model.enums.EventStatus;
 import myproject.model.enums.OutcomeType;
 import myproject.model.event.EsportsMatch;
 import myproject.model.event.FootballMatch;
 import myproject.model.event.SportEvent;
+import myproject.model.exception.InsufficientFundsException;
 import myproject.model.user.User;
 import myproject.provider.MatchDataProvider;
+import myproject.repository.BetRepository;
 import myproject.repository.EventRepository;
 import myproject.repository.UserRepository;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 public class BotDataService {
     private final UserRepository userRepository;
     private final EventRepository eventRepository;
-    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd.MM в HH:mm");
+    private final BetRepository betRepository;
     private final List<MatchDataProvider> providers;
+    private MatchResultNotifier notifier;
+    private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("dd.MM в HH:mm");
 
-    public BotDataService(UserRepository userRepository, EventRepository eventRepository, List<MatchDataProvider> providers) {
+    public BotDataService(UserRepository userRepository,
+                          EventRepository eventRepository,
+                          BetRepository betRepository,
+                          List<MatchDataProvider> providers) {
         this.userRepository = userRepository;
         this.eventRepository = eventRepository;
+        this.betRepository = betRepository;
         this.providers = providers != null ? providers : List.of();
-        
-        // Пытаемся загрузить реальные матчи при старте; если API недоступно — заполняем тестовыми
+
         int loaded = syncMatchesFromProviders();
         if (loaded == 0 && eventRepository.findAll().isEmpty()) {
             seedInitialMatchesIfEmpty();
         }
     }
-    
+
+    public void setNotifier(MatchResultNotifier notifier) {
+        this.notifier = notifier;
+    }
+
     public int syncMatchesFromProviders() {
         int updatedCount = 0;
         for (MatchDataProvider provider : providers) {
-            List<SportEvent> freshMatches = provider.fetchUpcomingMatches();
-            for (SportEvent match : freshMatches) {
-                eventRepository.save(match); // В SQLite выполнит INSERT для новых и UPDATE для существующих!
+            for (SportEvent match : provider.fetchUpcomingMatches()) {
+                eventRepository.save(match);
                 updatedCount++;
+            }
+
+            for (SportEvent finishedMatch : provider.fetchFinishedMatches()) {
+                Optional<SportEvent> savedOpt = eventRepository.findById(finishedMatch.getId());
+                if (savedOpt.isPresent() && savedOpt.get().getStatus() != EventStatus.FINISHED) {
+                    if (notifier != null) {
+                        notifier.onMatchFinished(finishedMatch);
+                    }
+                }
             }
         }
         return updatedCount;
@@ -94,10 +114,15 @@ public class BotDataService {
         for (int i = 0; i < events.size(); i++) {
             SportEvent e = events.get(i);
             String icon = (e instanceof EsportsMatch) ? "🎮" : "⚽";
+            boolean hasBets = !betRepository.findByEventIdAndStatus(e.getId(), BetStatus.PENDING).isEmpty();
+            String mark = hasBets ? " 📌 [Есть ставка]" : "";
+
             sb.append("<b>").append(i + 1).append(".</b> ")
-              .append(icon).append(" ").append(e.getTeamA()).append(" — ").append(e.getTeamB()).append("\n");
+              .append(icon).append(" ").append(e.getTeamA()).append(" — ").append(e.getTeamB())
+              .append(mark).append("\n");
         }
-        sb.append("\n💡 <i>Чтобы увидеть коэффициенты, введите команду с номером, например:</i> <code>/matches 1</code>");
+        sb.append("\n💡 <i>Коэффициенты:</i> <code>/matches 1</code>\n");
+        sb.append("💰 <i>Сделать ставку:</i> <code>/bet 1 1 200</code>");
         return sb.toString();
     }
 
@@ -105,7 +130,7 @@ public class BotDataService {
         List<SportEvent> events = eventRepository.findAll();
         int index = number - 1;
         if (index < 0 || index >= events.size()) {
-            return "⚠️ Матч с номером <b>" + number + "</b> не найден. Введите <code>/matches</code>, чтобы увидеть список.";
+            return "⚠️ Матч с номером <b>" + number + "</b> не найден.";
         }
         return formatMatchCard(events.get(index));
     }
@@ -121,12 +146,58 @@ public class BotDataService {
         sb.append("🆚 <b>").append(event.getTeamA()).append(" — ").append(event.getTeamB()).append("</b>\n");
         sb.append("🕒 Начало: <code>").append(event.getStartTime().format(FORMATTER)).append("</code>\n\n");
         sb.append("📊 <b>Коэффициенты:</b>\n");
-        sb.append("• П1 (").append(event.getTeamA()).append("): <b>").append(odds.get(OutcomeType.TEAM_A_WIN)).append("</b>\n");
+        sb.append("• [1] П1 (").append(event.getTeamA()).append("): <b>").append(odds.get(OutcomeType.TEAM_A_WIN)).append("</b>\n");
         if (odds.containsKey(OutcomeType.DRAW)) {
-            sb.append("• Ничья (X): <b>").append(odds.get(OutcomeType.DRAW)).append("</b>\n");
+            sb.append("• [X] Ничья: <b>").append(odds.get(OutcomeType.DRAW)).append("</b>\n");
         }
-        sb.append("• П2 (").append(event.getTeamB()).append("): <b>").append(odds.get(OutcomeType.TEAM_B_WIN)).append("</b>");
+        sb.append("• [2] П2 (").append(event.getTeamB()).append("): <b>").append(odds.get(OutcomeType.TEAM_B_WIN)).append("</b>");
         return sb.toString();
+    }
+
+    public String placeBet(long userId, int matchNumber, String outcomeCode, BigDecimal amount) {
+        Optional<User> userOpt = userRepository.findById(userId);
+        if (userOpt.isEmpty()) {
+            return "⚠️ Сначала зарегистрируйтесь через <code>/login</code>.";
+        }
+
+        List<SportEvent> events = eventRepository.findAll();
+        int index = matchNumber - 1;
+        if (index < 0 || index >= events.size()) {
+            return "⚠️ Матч с номером <b>" + matchNumber + "</b> не найден.";
+        }
+
+        SportEvent event = events.get(index);
+        if (event.getStatus() != EventStatus.UPCOMING) {
+            return "⚠️ Ставки на этот матч больше не принимаются.";
+        }
+
+        OutcomeType outcome = switch (outcomeCode.trim().toUpperCase()) {
+            case "1" -> OutcomeType.TEAM_A_WIN;
+            case "X", "Х" -> OutcomeType.DRAW;
+            case "2" -> OutcomeType.TEAM_B_WIN;
+            default -> null;
+        };
+
+        if (outcome == null || !event.getOdds().containsKey(outcome)) {
+            return "⚠️ Некорректный исход. Выберите <code>1</code>, <code>X</code> или <code>2</code>.";
+        }
+
+        User user = userOpt.get();
+        try {
+            user.withdraw(amount);
+        } catch (InsufficientFundsException | IllegalArgumentException e) {
+            return "❌ " + e.getMessage();
+        }
+
+        double odds = event.getOdds().get(outcome);
+        Bet bet = new Bet(UUID.randomUUID().toString().substring(0, 8), userId, event.getId(), outcome, amount, odds);
+
+        userRepository.save(user);
+        betRepository.save(bet);
+
+        return "✅ <b>Ставка принята!</b> (Матч отмечен меткой 📌)\n" +
+               "Матч: <b>" + event.getTeamA() + " — " + event.getTeamB() + "</b>\n" +
+               "Сумма: <b>" + amount + "</b> | Возможный выигрыш: <b>" + bet.calculatePotentialPayout() + "</b>";
     }
 
     public User getUser(long telegramId) {

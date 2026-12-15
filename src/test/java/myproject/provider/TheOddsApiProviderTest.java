@@ -47,7 +47,6 @@ public class TheOddsApiProviderTest {
 
     @Test
     public void testValidJsonAndEmptyBookmakersFiltering() {
-        // Уязвимое место: первый матч с пустым списком букмекеров (как в реальном ответе API), второй — валидный
         String json = """
             [
               {
@@ -95,7 +94,6 @@ public class TheOddsApiProviderTest {
 
     @Test
     public void testApiRateLimitOrServerErrorDoesNotCrash() {
-        // Уязвимое место: API вернул 429 (закончились кредиты) или 500
         stubResponse(429, "{\"message\": \"Quota exceeded\"}");
 
         TheOddsApiProvider provider = new TheOddsApiProvider("test_key", "soccer_epl", baseUrl);
@@ -105,7 +103,6 @@ public class TheOddsApiProviderTest {
 
     @Test
     public void testMalformedJsonHandling() {
-        // Уязвимое место: сервер вернул битый JSON или HTML
         stubResponse(200, "<html>Broken Gateway</html>");
 
         TheOddsApiProvider provider = new TheOddsApiProvider("test_key", "soccer_epl", baseUrl);
