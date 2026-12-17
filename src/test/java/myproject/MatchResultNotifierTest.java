@@ -53,21 +53,30 @@ public class MatchResultNotifierTest {
     }
 
     @Test
-    public void testWinningBetPaysOutAndNotifies() {
+    public void testWinningBetIncreasesUserBalance() {
         userRepo.save(new User(10L, "Winner", new BigDecimal("700.00")));
         betRepo.save(new Bet("b_win", 10L, "m_1", OutcomeType.TEAM_A_WIN, new BigDecimal("300.00"), 2.50));
 
         match.finishMatch(2, 0);
         notifier.onMatchFinished(match);
 
-        // 700 + (300 * 2.50 = 750) = 1450.00
         assertEquals(new BigDecimal("1450.00"), userRepo.findById(10L).get().getBalance());
+    }
+
+    @Test
+    public void testWinningBetSendsWinNotification() {
+        userRepo.save(new User(10L, "Winner", new BigDecimal("700.00")));
+        betRepo.save(new Bet("b_win", 10L, "m_1", OutcomeType.TEAM_A_WIN, new BigDecimal("300.00"), 2.50));
+
+        match.finishMatch(2, 0);
+        notifier.onMatchFinished(match);
+
         assertTrue(notifications.get(10L).contains("Ваша ставка сыграла"));
         assertTrue(notifications.get(10L).contains("+750.00"));
     }
 
     @Test
-    public void testLosingBetDoesNotPayAndNotifies() {
+    public void testLosingBetKeepsUserBalanceUnchanged() {
         userRepo.save(new User(20L, "Loser", new BigDecimal("800.00")));
         betRepo.save(new Bet("b_lose", 20L, "m_1", OutcomeType.TEAM_B_WIN, new BigDecimal("200.00"), 2.80));
 
@@ -75,11 +84,21 @@ public class MatchResultNotifierTest {
         notifier.onMatchFinished(match);
 
         assertEquals(new BigDecimal("800.00"), userRepo.findById(20L).get().getBalance());
+    }
+
+    @Test
+    public void testLosingBetSendsLossNotification() {
+        userRepo.save(new User(20L, "Loser", new BigDecimal("800.00")));
+        betRepo.save(new Bet("b_lose", 20L, "m_1", OutcomeType.TEAM_B_WIN, new BigDecimal("200.00"), 2.80));
+
+        match.finishMatch(2, 0);
+        notifier.onMatchFinished(match);
+
         assertTrue(notifications.get(20L).contains("Ставка не сыграла"));
     }
 
     @Test
-    public void testUnmarkedMatchSendsNoNotifications() {
+    public void testMatchWithoutBetsSendsNoNotifications() {
         match.finishMatch(1, 1);
         notifier.onMatchFinished(match);
 
@@ -87,17 +106,28 @@ public class MatchResultNotifierTest {
     }
 
     @Test
-    public void testRepeatedNotificationCallDoesNotPayTwice() {
+    public void testRepeatedCallDoesNotPayTwice() {
         userRepo.save(new User(10L, "Winner", new BigDecimal("700.00")));
         betRepo.save(new Bet("b_win", 10L, "m_1", OutcomeType.TEAM_A_WIN, new BigDecimal("300.00"), 2.50));
 
         match.finishMatch(2, 0);
         notifier.onMatchFinished(match);
-
-        notifications.clear();
         notifier.onMatchFinished(match);
 
         assertEquals(new BigDecimal("1450.00"), userRepo.findById(10L).get().getBalance());
+    }
+
+    @Test
+    public void testRepeatedCallDoesNotSendDuplicateNotification() {
+        userRepo.save(new User(10L, "Winner", new BigDecimal("700.00")));
+        betRepo.save(new Bet("b_win", 10L, "m_1", OutcomeType.TEAM_A_WIN, new BigDecimal("300.00"), 2.50));
+
+        match.finishMatch(2, 0);
+        notifier.onMatchFinished(match);
+        notifications.clear();
+
+        notifier.onMatchFinished(match);
+
         assertTrue(notifications.isEmpty());
     }
 }

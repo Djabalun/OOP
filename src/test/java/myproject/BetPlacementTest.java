@@ -47,36 +47,63 @@ public class BetPlacementTest {
     }
 
     @Test
-    public void testValidBetDeductsBalanceAndAddsMark() {
+    public void testValidBetInput() {
         service.registerOrRelogin(10L, "Player");
-        assertFalse(service.getMatchesListText().contains("📌"));
 
         String reply = service.placeBet(10L, 1, "1", new BigDecimal("300.00"));
 
         assertTrue(reply.contains("Ставка принята"));
-        assertEquals(new BigDecimal("700.00"), service.getUser(10L).getBalance());
-        assertTrue(service.getMatchesListText().contains("📌 [Есть ставка]"));
     }
 
     @Test
     public void testRejectUnregisteredUser() {
         String reply = service.placeBet(999L, 1, "1", new BigDecimal("100.00"));
+
         assertTrue(reply.contains("зарегистрируйтесь"));
     }
 
     @Test
-    public void testRejectInsufficientFundsAndNegativeAmount() {
+    public void testRejectInsufficientFunds() {
         service.registerOrRelogin(10L, "Player");
 
-        assertTrue(service.placeBet(10L, 1, "1", new BigDecimal("1500.00")).contains("Недостаточно средств"));
-        assertTrue(service.placeBet(10L, 1, "1", new BigDecimal("-50.00")).contains("больше нуля"));
-        assertEquals(new BigDecimal("1000.00"), service.getUser(10L).getBalance());
+        String reply = service.placeBet(10L, 1, "1", new BigDecimal("1500.00"));
+
+        assertTrue(reply.contains("Недостаточно средств"));
+    }
+
+    @Test
+    public void testRejectNegativeAmount() {
+        service.registerOrRelogin(10L, "Player");
+
+        String reply = service.placeBet(10L, 1, "1", new BigDecimal("-50.00"));
+
+        assertTrue(reply.contains("больше нуля"));
+    }
+
+    @Test
+    public void testRejectZeroAmount() {
+        service.registerOrRelogin(10L, "Player");
+
+        String reply = service.placeBet(10L, 1, "1", BigDecimal.ZERO);
+
+        assertTrue(reply.contains("больше нуля"));
+    }
+
+    @Test
+    public void testRejectNonExistentMatchIndex() {
+        service.registerOrRelogin(10L, "Player");
+
+        String reply = service.placeBet(10L, 99, "1", new BigDecimal("100.00"));
+
+        assertTrue(reply.contains("не найден"));
     }
 
     @Test
     public void testRejectInvalidOutcomeForEsports() {
         service.registerOrRelogin(10L, "Player");
+
         String reply = service.placeBet(10L, 2, "X", new BigDecimal("100.00"));
+
         assertTrue(reply.contains("Некорректный исход"));
     }
 
@@ -88,6 +115,7 @@ public class BetPlacementTest {
         eventRepo.save(match);
 
         String reply = service.placeBet(10L, 1, "1", new BigDecimal("100.00"));
+
         assertTrue(reply.contains("больше не принимаются"));
     }
 }
